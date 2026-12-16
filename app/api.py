@@ -25,7 +25,7 @@ class ResearchRequest(BaseModel):
 @router.post("/research", status_code=202)
 async def create_research(request: ResearchRequest) -> dict:
     run_id = await start_research(request.question.strip())
-    return {"run_id": run_id, "status": "queued"}
+    return {"run_id": run_id, "status": "running"}
 
 
 @router.get("/research")
