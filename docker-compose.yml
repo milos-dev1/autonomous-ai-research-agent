@@ -6,7 +6,7 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://research:research-local-password@db:5432/research
+      DATABASE_URL: postgresql+asyncpg://research:${POSTGRES_PASSWORD:-research-local-password}@db:5432/research
     depends_on:
       db:
         condition: service_healthy
@@ -17,7 +17,7 @@ services:
     environment:
       POSTGRES_DB: research
       POSTGRES_USER: research
-      POSTGRES_PASSWORD: research-local-password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-research-local-password}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
