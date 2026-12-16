@@ -1,36 +1,41 @@
-"""Unit tests for external provider adapters."""
+"""Unit tests for provider adapters and workflow boundaries."""
 
 import asyncio
-
 import pytest
 
+from app.providers.nanogpt_client import NanoGPTClient
 from app.providers.tavily_search import SearchResult, TavilySearchClient
 from app.providers.webpage import WebpageExtractor
 
 
 def test_search_result_normalizes_expected_fields() -> None:
-    result = SearchResult(
-        title="Example",
-        url="https://example.com",
-        content="Relevant page text",
-        score=0.91,
-    )
-
+    result = SearchResult(title="Example", url="https://example.com", content="Text", score=0.91)
     assert result.title == "Example"
     assert result.url == "https://example.com"
     assert result.score == 0.91
 
 
+def test_nanogpt_requires_key_and_model(monkeypatch) -> None:
+    from app.config import get_settings
+    get_settings.cache_clear()
+    monkeypatch.delenv("NANOGPT_API_KEY", raising=False)
+    monkeypatch.delenv("NANOGPT_MODEL", raising=False)
+    with pytest.raises(ValueError, match="NANOGPT_API_KEY"):
+        NanoGPTClient()
+    get_settings.cache_clear()
+
+
 def test_tavily_rejects_empty_query() -> None:
     client = TavilySearchClient(api_key="test-key")
-
     with pytest.raises(ValueError, match="must not be empty"):
         asyncio.run(client.search("   "))
 
 
-@pytest.mark.parametrize("url", ["", "file:///etc/passwd", "ftp://example.com"])
-def test_webpage_extractor_rejects_unsupported_urls(url: str) -> None:
-    extractor = WebpageExtractor()
-
-    with pytest.raises(ValueError, match="HTTP"):
-        asyncio.run(extractor.extract(url))
+@pytest.mark.parametrize("url", [
+    "", "file:///etc/passwd", "ftp://example.com",
+    "http://127.0.0.1/private", "http://localhost/admin",
+    "http://192.168.1.10/", "http://169.254.169.254/latest/meta-data/",
+])
+def test_webpage_extractor_rejects_unsafe_urls(url: str) -> None:
+    with pytest.raises(ValueError):
+        WebpageExtractor()._validate_url(url)
