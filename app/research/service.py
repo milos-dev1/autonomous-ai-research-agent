@@ -20,11 +20,15 @@ def event_queue(run_id: str) -> asyncio.Queue:
 
 async def execute_research(run_id: str, question: str) -> None:
     queue = event_queue(run_id)
+    state: dict = {"run_id": run_id, "question": question, "events": []}
     try:
         await queue.put({"event": "started", "message": "Research started"})
         graph = build_research_graph()
-        result = await graph.ainvoke({"run_id": run_id, "question": question, "events": []})
-        await finish_run(run_id, "completed", result.get("report", ""), json.dumps(result.get("sources", [])))
+        async for update in graph.astream(state, stream_mode="updates"):
+            for node_name, values in update.items():
+                state.update(values)
+                await queue.put({"event": "progress", "message": f"{node_name.capitalize()} step completed"})
+        await finish_run(run_id, "completed", state.get("report", ""), json.dumps(state.get("sources", [])))
         await queue.put({"event": "completed", "message": "Research completed"})
     except Exception:
         logger.exception("Research run %s failed", run_id)
