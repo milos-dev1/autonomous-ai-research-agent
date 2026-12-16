@@ -49,3 +49,10 @@ def test_tavily_rejects_empty_query() -> None:
 def test_webpage_extractor_rejects_unsafe_urls(url: str) -> None:
     with pytest.raises(ValueError):
         WebpageExtractor()._validate_url(url)
+
+
+def test_report_citations_must_reference_retrieved_sources() -> None:
+    from app.research.graph import validate_citations
+
+    report = "Claim [S1]. Another claim [S2]. Unsupported [S9]."
+    assert validate_citations(report, 2) == "Claim [S1]. Another claim [S2]. Unsupported [unverified source]."
