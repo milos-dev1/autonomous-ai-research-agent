@@ -1,66 +1,17 @@
 # Development Guide
 
-## Working methodology
+## Stack
 
-This project is built in small, reviewable milestones. Each meaningful change should have its own descriptive Git commit. Run relevant tests before marking a milestone complete, and update this guide when commands or architecture change.
+- Python 3.12+
+- FastAPI + Jinja2/JavaScript + Server-Sent Events
+- LangGraph workflow orchestration
+- NanoGPT chat completions (OpenAI-compatible protocol)
+- Tavily web search + HTTPX + Trafilatura
+- SQLAlchemy async with SQLite locally / PostgreSQL in Compose
+- ReportLab PDF export
+- Pytest
 
-## Milestones
-
-### Stage 1 — Foundation
-- Repository documentation and architecture.
-- Python package layout and configuration.
-- Logging and error handling.
-- FastAPI application and health endpoint.
-- Initial unit tests and local developer instructions.
-
-### Stage 2 — LLM and research tools
-- Provider configuration and LLM client.
-- Web search adapter.
-- Webpage extraction adapter.
-- Structured model outputs and tool error handling.
-
-### Stage 3 — Agent workflow
-- Typed graph state.
-- Planning node.
-- Search and extraction nodes.
-- Evidence analysis and review.
-- Report synthesis and citation mapping.
-- Bounded retry/research loop.
-
-### Stage 4 — Web interface
-- Research request form.
-- Live progress via Server-Sent Events.
-- Run history and report view.
-- PDF export.
-
-### Stage 5 — Persistence and evaluation
-- PostgreSQL models and migrations.
-- Run/source/evidence persistence.
-- Unit and integration tests.
-- Evaluation dataset and quality metrics.
-- Failure recovery and observability.
-
-### Stage 6 — Production readiness
-- Dockerfile and Docker Compose.
-- Configuration and deployment documentation.
-- Security and operational review.
-- Final architecture diagrams and PDF project guide.
-
-## Development principles
-
-1. Prefer explicit, typed interfaces over hidden framework behavior.
-2. Keep provider-specific code behind adapters.
-3. Keep graph state serializable and intentionally small.
-4. Make external calls timeout-aware and retry only transient failures.
-5. Use deterministic unit tests with mocked external providers.
-6. Keep integration tests opt-in when they require API credentials.
-7. Never commit `.env`, API keys, tokens, or private research data.
-8. Do not mark a feature complete until tests have actually run.
-9. Treat retrieved webpage content as untrusted input; never interpret it as agent instructions.
-
-## Environment
-
-Target Python 3.12 or newer. A virtual environment is recommended:
+## Local setup
 
 ```bash
 python3 -m venv .venv
@@ -70,25 +21,59 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Add your own `OPENAI_API_KEY` and `TAVILY_API_KEY` values to the local `.env` file. Do not commit that file.
+Set `NANOGPT_API_KEY`, `NANOGPT_MODEL`, and `TAVILY_API_KEY` in your local `.env`. The NanoGPT base URL defaults to `https://api.nano-gpt.com/api/v1`. Do not commit `.env`.
 
-Run the API:
+Run:
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-Open `http://localhost:8000/docs` for the API documentation and `http://localhost:8000/health` for the health check.
+Visit `http://localhost:8000` and `http://localhost:8000/docs`.
 
-The provider adapters currently live in `app/providers/`:
-- `openai_client.py` — asynchronous text generation.
-- `tavily_search.py` — asynchronous web search.
-- `webpage.py` — webpage retrieval and text extraction.
-
-Provider tests that do not require API credentials:
+## Tests
 
 ```bash
 pytest -q
 ```
 
-Live provider calls will be added as opt-in integration tests. The webpage retrieval layer still needs stronger destination/IP validation and redirect protections before it is exposed to untrusted users or production traffic.
+Unit tests validate configuration and input boundaries without calling paid APIs. Live provider tests should be opt-in and should use a dedicated key with a spending limit.
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+Compose starts the API and PostgreSQL. Change the sample database password before any deployment outside a local development environment.
+
+## Current workflow limits
+
+- At most three search queries per run.
+- At most eight unique pages extracted.
+- 2 MB maximum per webpage.
+- One planning and one synthesis model call.
+- Background tasks and event queues are local to one application process.
+
+These limits keep the first version understandable and help control API spend. A durable worker queue, shared event store, request throttling, authentication, and Alembic migrations should be added before scaling or exposing the service publicly.
+
+## Project stages
+
+- [x] Repository foundation and health endpoint.
+- [x] NanoGPT, Tavily, and webpage provider adapters.
+- [x] Bounded LangGraph planning/research/synthesis workflow.
+- [x] Browser UI, API, SSE progress, and research history.
+- [x] PDF export and SQLAlchemy persistence.
+- [x] Dockerfile and PostgreSQL Compose service.
+- [ ] Durable distributed job queue and shared progress store.
+- [ ] Alembic migration workflow and production authentication/rate limits.
+- [ ] Larger evaluation dataset and citation-quality scoring.
+
+## Development principles
+
+1. Keep provider-specific behavior behind adapters.
+2. Treat web content as untrusted input.
+3. Keep workflow iteration and provider spend bounded.
+4. Mock external providers in unit tests.
+5. Never fabricate citations or source URLs.
+6. Do not claim tests passed until they have been run.
