@@ -106,6 +106,10 @@ pytest -q
 
 The tests use mocked provider responses where needed; they do not require live paid API calls.
 
+## Complete two-chapter learning guide
+
+Read [Building an AI Research Agent: A Two-Chapter Learning Guide](docs/two-chapter-learning-guide.md). Chapter 1 explains the AI concepts; Chapter 2 walks through the implementation and the Git commit history.
+
 ## Explore the code in this order
 
 1. `app/main.py` — starts the FastAPI application and serves the home page.
