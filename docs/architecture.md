@@ -45,6 +45,16 @@ Planner  Search  Evidence  Writer
 
 The graph will use explicit state and bounded iteration limits to prevent runaway agent loops.
 
+## 3.1 Provider adapters
+
+External services are isolated behind adapters in `app/providers/`:
+
+- `OpenAIClient` provides asynchronous LLM text generation.
+- `TavilySearchClient` returns normalized search result records.
+- `WebpageExtractor` retrieves HTML and extracts readable article text with Trafilatura.
+
+The workflow should depend on these application-facing interfaces rather than directly on provider SDKs or HTTP response formats. Unit tests should mock provider boundaries; live API tests remain opt-in.
+
 ## 4. Agent responsibilities
 
 - **Planner:** decomposes the request and proposes research questions.
