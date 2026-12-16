@@ -41,3 +41,8 @@ reports/
 # Logs
 *.log
 logs/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
