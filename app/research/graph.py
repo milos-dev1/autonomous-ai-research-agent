@@ -1,4 +1,7 @@
-"""Bounded LangGraph research workflow."""
+"""The three-step AI workflow: plan, research, and write.
+
+Each node is a normal async Python function. LangGraph connects them in order.
+"""
 
 import json
 import re
@@ -20,6 +23,7 @@ def validate_citations(report: str, source_count: int) -> str:
 
 
 async def plan_node(state: ResearchState) -> dict:
+    """Ask NanoGPT to turn one broad question into focused search queries."""
     llm = NanoGPTClient()
     try:
         raw = await llm.generate_text(
@@ -42,6 +46,7 @@ async def plan_node(state: ResearchState) -> dict:
 
 
 async def search_node(state: ResearchState) -> dict:
+    """Use Tavily and webpage extraction to collect evidence."""
     search = TavilySearchClient()
     extractor = WebpageExtractor()
     all_results: list[dict] = []
@@ -75,6 +80,7 @@ async def search_node(state: ResearchState) -> dict:
 
 
 async def synthesis_node(state: ResearchState) -> dict:
+    """Give the collected evidence to NanoGPT and ask it to write a report."""
     llm = NanoGPTClient()
     evidence = [
         {
@@ -101,6 +107,7 @@ async def synthesis_node(state: ResearchState) -> dict:
 
 
 def build_research_graph():
+    """Connect the three learning steps into a simple linear graph."""
     graph = StateGraph(ResearchState)
     graph.add_node("planner", plan_node)
     graph.add_node("research", search_node)
