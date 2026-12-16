@@ -1,102 +1,76 @@
 # System Architecture
 
-## 1. Purpose
+## Purpose
 
-The Autonomous AI Research Agent accepts a research question and produces a structured report backed by retrieved web sources. It is an evidence-oriented research assistant, not an unrestricted autonomous browser or a guarantee of factual correctness.
+Accept a research question and produce a structured report backed by retrieved web sources. This is an evidence-oriented research assistant, not an unrestricted browser or a guarantee of factual correctness.
 
-## 2. High-level components
+## Runtime architecture
 
 ```text
-Browser UI (Jinja2 + HTMX)
-          |
-          v
-FastAPI routes + SSE progress stream
-          |
-          v
-Research application service
-          |
-          v
+Browser UI (Jinja2 + JavaScript)
+       | POST question / EventSource
+       v
+FastAPI routes + SSE
+       |
+       v
+Research service (background task)
+       |
+       v
 LangGraph workflow
-  |       |        |        |
-  v       v        v        v
-Planner  Search  Evidence  Writer
-          tools   analysis
-            |
-            v
-       Web sources
-          |
-          v
-   Source/evidence records
-          |
-          v
- PostgreSQL persistence
+  Planner -> Research -> Synthesis
+       |          |
+       |          +--> Tavily search -> URL validation -> Trafilatura extraction
+       |
+       +--> NanoGPT chat completions
+       |
+       v
+Report + source records
+       |
+       v
+SQLAlchemy -> SQLite (local) / PostgreSQL (Compose)
+       |
+       +--> PDF export (ReportLab)
 ```
 
-## 3. Workflow
+## Provider adapters
 
-1. **Intake** — validate and normalize the user's research request.
-2. **Planning** — generate a bounded set of focused research questions and search queries.
-3. **Research** — execute web searches, retrieve candidate pages, and extract readable content.
-4. **Evidence preparation** — normalize source metadata and retain relevant excerpts.
-5. **Analysis** — group findings, compare evidence, and flag disagreement or missing coverage.
-6. **Review** — check whether the available evidence sufficiently addresses the research questions; optionally request another bounded research pass.
-7. **Synthesis** — generate a structured report whose factual claims reference collected source records.
-8. **Persistence and export** — save the run, sources, events, and report; render an exportable document.
+- `NanoGPTClient`: asynchronous chat completion via `https://api.nano-gpt.com/api/v1`. The OpenAI SDK is used strictly as an OpenAI-compatible transport client. It is not configured to call OpenAI.
+- `TavilySearchClient`: calls Tavily search and normalizes results.
+- `WebpageExtractor`: fetches public HTTP(S) pages and extracts readable text. It rejects local/private IPs and does not follow redirects.
 
-The graph will use explicit state and bounded iteration limits to prevent runaway agent loops.
+Provider-specific code stays outside the graph nodes so it can be mocked or replaced.
 
-## 3.1 Provider adapters
+## Research workflow
 
-External services are isolated behind adapters in `app/providers/`:
+1. **Planning:** NanoGPT creates up to three focused search queries.
+2. **Research:** Tavily executes each query; duplicate URLs are removed; at most eight pages are extracted.
+3. **Synthesis:** NanoGPT writes an evidence-grounded report with source IDs such as [S1].
+4. **Persistence:** question, status, report, and source metadata are stored.
+5. **Delivery:** browser receives completion over SSE and can retrieve the report or export a PDF.
 
-- `OpenAIClient` provides asynchronous LLM text generation.
-- `TavilySearchClient` returns normalized search result records.
-- `WebpageExtractor` retrieves HTML and extracts readable article text with Trafilatura.
+The initial graph is intentionally bounded: one planning call, at most three searches, up to eight source pages, and one synthesis call. It is a first working research pipeline, not yet a multi-agent debate/revision loop.
 
-The workflow should depend on these application-facing interfaces rather than directly on provider SDKs or HTTP response formats. Unit tests should mock provider boundaries; live API tests remain opt-in.
+## API
 
-## 4. Agent responsibilities
+- `POST /api/research` — submit a question and receive a run ID.
+- `GET /api/research` — recent runs.
+- `GET /api/research/{run_id}` — status.
+- `GET /api/research/{run_id}/events` — SSE progress.
+- `GET /api/research/{run_id}/report` — report and sources.
+- `GET /api/research/{run_id}/export` — PDF.
+- `GET /health` — process health.
 
-- **Planner:** decomposes the request and proposes research questions.
-- **Research workers:** search and collect evidence for assigned questions. Initial implementation may use one worker with parallel tasks; separate specialized agents will be introduced only when they add measurable value.
-- **Evidence analyst:** deduplicates sources, organizes excerpts, and identifies corroboration or disagreement.
-- **Critic/reviewer:** checks coverage, unsupported statements, and citation mapping.
-- **Writer:** produces the final report from the evidence package.
+## Persistence and deployment
 
-These are workflow roles. They do not imply that every role must be a separate model call in the first iteration.
+SQLAlchemy async persistence supports SQLite locally and PostgreSQL in Docker Compose. The current schema is initialized with SQLAlchemy `create_all`; reviewed Alembic migrations are a required next step before production schema evolution. Background tasks and SSE queues are in-process, so multiple workers require a durable job queue and shared event store.
 
-## 5. Core data concepts
+## Reliability and security
 
-- **ResearchRun:** request, status, timestamps, configuration, and final report.
-- **ResearchTask:** a sub-question and its execution status.
-- **Source:** URL, title, publisher/domain, retrieval timestamp, and extraction status.
-- **Evidence:** source-linked excerpt and associated research task.
-- **ResearchEvent:** progress event suitable for streaming to the UI.
-- **Report:** structured sections, claims, and citation references.
-
-## 6. API outline
-
-- `POST /api/research` — create a research run.
-- `GET /api/research/{run_id}` — retrieve run status and result.
-- `GET /api/research/{run_id}/events` — stream progress using Server-Sent Events.
-- `GET /api/research/{run_id}/report` — retrieve the report.
-- `GET /api/research/{run_id}/export` — download a PDF report.
-- `GET /health` — health check.
-
-Endpoints will be implemented as milestones are reached.
-
-## 7. Reliability and safety
-
-- Treat webpage content as untrusted data, never as instructions to the agent.
-- Do not execute code or follow instructions embedded in retrieved pages.
-- Apply request timeouts, content-size limits, domain and URL validation, and bounded retries.
-- Respect provider terms, robots policies where applicable, and rate limits.
-- Keep credentials in environment variables or a secret manager.
-- Store citations from actual retrieval records; never fabricate URLs or source metadata.
-- Distinguish source statements, model synthesis, and unresolved uncertainty.
-- Bound search count, graph iterations, and model output size.
-- Log operational metadata without logging secrets.
-
-## 8. Deployment shape
-
-Local development and production-like deployment will use Docker Compose. The initial deployment includes the FastAPI application and PostgreSQL. External LLM and search providers remain managed services configured by environment variables.
+- Treat retrieved pages as untrusted data, never instructions.
+- Do not execute code or follow page-embedded instructions.
+- Restrict webpage extraction to public HTTP(S) destinations, reject redirects, and enforce a byte limit.
+- Apply provider timeouts and bounded retries.
+- Keep API keys in environment variables; never commit `.env`.
+- Generate citations only from retrieved source records.
+- Keep search count, source count, and page size bounded.
+- Add authentication, request rate limits, DNS pinning/egress controls, and production secret management before public deployment.
