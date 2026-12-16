@@ -1,6 +1,8 @@
 """Unit tests for provider adapters and workflow boundaries."""
 
 import asyncio
+from types import SimpleNamespace
+
 import pytest
 
 from app.providers.nanogpt_client import NanoGPTClient
@@ -15,14 +17,22 @@ def test_search_result_normalizes_expected_fields() -> None:
     assert result.score == 0.91
 
 
-def test_nanogpt_requires_key_and_model(monkeypatch) -> None:
-    from app.config import get_settings
-    get_settings.cache_clear()
-    monkeypatch.delenv("NANOGPT_API_KEY", raising=False)
-    monkeypatch.delenv("NANOGPT_MODEL", raising=False)
+def test_nanogpt_requires_api_key(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.providers.nanogpt_client.get_settings",
+        lambda: SimpleNamespace(nanogpt_api_key=None, nanogpt_model="test-model", nanogpt_base_url="https://api.nano-gpt.com/api/v1"),
+    )
     with pytest.raises(ValueError, match="NANOGPT_API_KEY"):
         NanoGPTClient()
-    get_settings.cache_clear()
+
+
+def test_nanogpt_requires_model(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.providers.nanogpt_client.get_settings",
+        lambda: SimpleNamespace(nanogpt_api_key="test-key", nanogpt_model="", nanogpt_base_url="https://api.nano-gpt.com/api/v1"),
+    )
+    with pytest.raises(ValueError, match="NANOGPT_MODEL"):
+        NanoGPTClient()
 
 
 def test_tavily_rejects_empty_query() -> None:
