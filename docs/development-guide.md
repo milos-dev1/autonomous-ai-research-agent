@@ -1,79 +1,98 @@
-# Development Guide
+# Beginner Development Guide
 
-## Stack
+This guide follows the code in the same order that the application runs. The goal is to understand each AI building block and then experiment with it.
 
-- Python 3.12+
-- FastAPI + Jinja2/JavaScript + Server-Sent Events
-- LangGraph workflow orchestration
-- NanoGPT chat completions (OpenAI-compatible protocol)
-- Tavily web search + HTTPX + Trafilatura
-- SQLAlchemy async with SQLite locally / PostgreSQL in Compose
-- ReportLab PDF export
-- Pytest
+## 1. Install Python dependencies
 
-## Local setup
+Use Python 3.10 or newer:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
 pip install -r requirements.txt
+```
+
+## 2. Configure the APIs
+
+Copy the example environment file:
+
+```bash
 cp .env.example .env
 ```
 
-Set `NANOGPT_API_KEY`, `NANOGPT_MODEL`, and `TAVILY_API_KEY` in your local `.env`. The NanoGPT base URL defaults to `https://api.nano-gpt.com/api/v1`. Do not commit `.env`.
+Add your NanoGPT API key, a model ID available in your NanoGPT account, and your Tavily API key:
 
-Run:
+```env
+NANOGPT_API_KEY=your_key
+NANOGPT_BASE_URL=https://api.nano-gpt.com/api/v1
+NANOGPT_MODEL=your_model_id
+TAVILY_API_KEY=your_key
+```
+
+The NanoGPT model is used for two tasks: planning searches and writing the final report. Tavily is the search tool.
+
+## 3. Start the application
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-Visit `http://localhost:8000` and `http://localhost:8000/docs`.
+Open http://localhost:8000. The API documentation is available at http://localhost:8000/docs.
 
-## Tests
+## 4. Follow one request through the code
+
+When you click **Run the agent**:
+
+1. The browser sends your question to `POST /api/research`.
+2. `app/api.py` validates the question.
+3. `app/research/service.py` starts the LangGraph workflow.
+4. `plan_node` asks NanoGPT for search queries.
+5. `search_node` calls Tavily and extracts webpage text.
+6. `synthesis_node` asks NanoGPT to write a report from the evidence.
+7. The API returns the report, source list and names of the completed steps.
+8. The browser displays the result.
+
+## 5. Understand the provider adapters
+
+- `nanogpt_client.py` contains the small wrapper around NanoGPT chat completions.
+- `tavily_search.py` turns a query into a list of normalized search results.
+- `webpage.py` downloads public webpages and extracts their readable text.
+
+Keeping API code in separate files makes it easier to understand and test each external service.
+
+## 6. Run the tests
 
 ```bash
 pytest -q
 ```
 
-Unit tests validate configuration and input boundaries without calling paid APIs. Live provider tests should be opt-in and should use a dedicated key with a spending limit.
+The automated tests check the web endpoints, input validation, provider configuration and URL safety. They do not make paid calls to NanoGPT or Tavily.
 
-## Docker
+## 7. Experiments
 
-```bash
-docker compose up --build
-```
+Make one change at a time and run the application again:
 
-Compose starts the API and PostgreSQL. Change the sample database password before any deployment outside a local development environment.
+- Ask the planner for different or more specific search queries.
+- Change the maximum number of search results.
+- Print the source snippets to see exactly what the model receives.
+- Change the writer prompt to request a summary, a comparison, or a beginner tutorial.
+- Compare two NanoGPT models on the same research question.
+- Add a fourth graph node to review the report for missing evidence.
 
-## Current workflow limits
+## 8. Key ideas
 
-- At most three search queries per run.
-- At most eight unique pages extracted.
-- 2 MB maximum per webpage.
-- One planning and one synthesis model call.
-- Background tasks and event queues are local to one application process.
+**LLM:** the language model that understands prompts and generates text.
 
-These limits keep the first version understandable and help control API spend. A durable worker queue, shared event store, request throttling, authentication, and Alembic migrations should be added before scaling or exposing the service publicly.
+**Prompt:** instructions and context sent to the model.
 
-## Project stages
+**Tool:** a normal Python function or API that gives the agent an ability, such as web search.
 
-- [x] Repository foundation and health endpoint.
-- [x] NanoGPT, Tavily, and webpage provider adapters.
-- [x] Bounded LangGraph planning/research/synthesis workflow.
-- [x] Browser UI, API, SSE progress, and research history.
-- [x] PDF export and SQLAlchemy persistence.
-- [x] Dockerfile and PostgreSQL Compose service.
-- [ ] Durable distributed job queue and shared progress store.
-- [ ] Alembic migration workflow and production authentication/rate limits.
-- [ ] Larger evaluation dataset and citation-quality scoring.
+**Agent workflow:** the sequence that decides which operation happens next. This tutorial uses a fixed sequence to make the concept clear.
 
-## Development principles
+**Grounding:** giving the model retrieved evidence to use when writing its answer.
 
-1. Keep provider-specific behavior behind adapters.
-2. Treat web content as untrusted input.
-3. Keep workflow iteration and provider spend bounded.
-4. Mock external providers in unit tests.
-5. Never fabricate citations or source URLs.
-6. Do not claim tests passed until they have been run.
+**Citation:** a link from a report claim to a retrieved source. Citation formatting alone does not prove that a claim is correct.
+
+## Learning rule
+
+Do not add infrastructure just because a production system might need it. First understand the smallest working version. Add databases, queues, authentication, deployment and more advanced agent behavior only when you have a learning goal that requires them.
