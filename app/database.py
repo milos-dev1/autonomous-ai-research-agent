@@ -1,10 +1,9 @@
 """Async SQLAlchemy database setup and research run model."""
 
 from datetime import datetime, timezone
-from uuid import uuid4
 
 from sqlalchemy import DateTime, String, Text, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.config import get_settings
@@ -17,9 +16,9 @@ class Base(DeclarativeBase):
 class ResearchRun(Base):
     __tablename__ = "research_runs"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
     question: Mapped[str] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(String(20), default="completed")
+    status: Mapped[str] = mapped_column(String(20), default="queued")
     report: Mapped[str | None] = mapped_column(Text, nullable=True)
     sources_json: Mapped[str] = mapped_column(Text, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
@@ -35,12 +34,20 @@ async def init_db() -> None:
         await connection.run_sync(Base.metadata.create_all)
 
 
-async def save_run(question: str, report: str, sources_json: str, status: str = "completed") -> str:
+async def create_run(run_id: str, question: str) -> None:
     async with SessionLocal() as session:
-        run = ResearchRun(question=question, report=report, sources_json=sources_json, status=status)
-        session.add(run)
+        session.add(ResearchRun(id=run_id, question=question, status="running"))
         await session.commit()
-        return run.id
+
+
+async def finish_run(run_id: str, status: str, report: str, sources_json: str) -> None:
+    async with SessionLocal() as session:
+        run = await session.get(ResearchRun, run_id)
+        if run:
+            run.status = status
+            run.report = report
+            run.sources_json = sources_json
+            await session.commit()
 
 
 async def list_runs(limit: int = 30) -> list[ResearchRun]:
