@@ -1,8 +1,8 @@
 """Research API routes, progress streaming and report export."""
 
 import asyncio
+import html
 import json
-import logging
 from io import BytesIO
 
 from fastapi import APIRouter, HTTPException
@@ -11,12 +11,10 @@ from pydantic import BaseModel, Field
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
-from xml.sax.saxutils import escape
 
 from app.database import get_run, list_runs
 from app.research.service import event_queue, start_research
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 
@@ -57,7 +55,7 @@ async def research_events(run_id: str):
         queue = event_queue(run_id)
         while True:
             try:
-                item = await asyncio.wait_for(queue.get(), timeout=20)
+                item = await asyncio.wait_for(queue.get(), timeout=15)
             except asyncio.TimeoutError:
                 yield ": keep-alive\n\n"
                 current = await get_run(run_id)
@@ -85,7 +83,7 @@ async def research_report(run_id: str) -> dict:
 @router.get("/research/{run_id}/export")
 async def export_report(run_id: str):
     run = await get_run(run_id)
-    if not run or not run.report:
+    if not run or run.status != "completed" or not run.report:
         raise HTTPException(status_code=404, detail="Completed report not found")
     buffer = BytesIO()
     document = SimpleDocTemplate(buffer, pagesize=A4, title="Research Report")
@@ -93,23 +91,20 @@ async def export_report(run_id: str):
     story = [
         Paragraph("Autonomous AI Research Report", styles["Title"]),
         Spacer(1, 14),
-        Paragraph(escape(run.question), styles["Heading2"]),
+        Paragraph(html.escape(run.question), styles["Heading2"]),
         Spacer(1, 12),
     ]
     for line in run.report.splitlines():
-        line = line.strip()
-        if line:
-            story.append(Paragraph(escape(line), styles["BodyText"]))
+        if line.strip():
+            story.append(Paragraph(html.escape(line.strip()), styles["BodyText"]))
             story.append(Spacer(1, 6))
     sources = json.loads(run.sources_json or "[]")
     if sources:
         story.append(Paragraph("Sources", styles["Heading1"]))
         for index, source in enumerate(sources, 1):
-            story.append(Paragraph(
-                f"[S{index}] {escape(source.get('title', 'Source'))} — "
-                f'<link href="{escape(source.get("url", ""), {"\"": "&quot;"})}">{escape(source.get("url", ""))}</link>',
-                styles["BodyText"],
-            ))
+            title = html.escape(source.get("title", "Source"))
+            url = html.escape(source.get("url", ""), quote=True)
+            story.append(Paragraph(f'[S{index}] {title} — <link href="{url}">{url}</link>', styles["BodyText"]))
             story.append(Spacer(1, 5))
     document.build(story)
     buffer.seek(0)
